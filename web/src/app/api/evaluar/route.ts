@@ -1,221 +1,56 @@
 import { NextResponse } from 'next/server'
-import { writeFile, mkdir } from 'fs/promises'
-import path from 'path'
-import { exec } from 'child_process'
-import util from 'util'
-import fsSync from 'fs'
+import path from 'node:path'
+import { comandoPython, ejecutarProceso, ErrorProceso } from '@/lib/ejecutar-proceso'
 
-const execPromise = util.promisify(exec)
+export const runtime = 'nodejs'
+
+// Conserva la cola local; Python también bloquea las rutas compartidas entre procesos.
+let cola: Promise<unknown> = Promise.resolve()
+function exclusivo<T>(tarea: () => Promise<T>): Promise<T> {
+  const siguiente = cola.then(tarea, tarea)
+  cola = siguiente.then(() => undefined, () => undefined)
+  return siguiente
+}
+
+async function evaluarConPipeline(contenido: unknown) {
+  const base = path.resolve(process.cwd(), '..')
+  let texto: string
+  try {
+    texto = await ejecutarProceso(comandoPython(base), [
+      path.join(base, 'python', 'main.py'),
+    ], { cwd: base, stdin: JSON.stringify(contenido), timeoutMs: 230_000 })
+  } catch (error) {
+    const mensaje = error instanceof Error ? error.message : 'Falló la evaluación.'
+    if (error instanceof ErrorProceso && error.codigo === 2) {
+      throw Object.assign(new Error(mensaje), { esValidacion: true })
+    }
+    throw new Error(`No se pudo completar el integrador Python: ${mensaje}`)
+  }
+  const resultado = JSON.parse(texto)
+  if (resultado?.status !== 'success' || !resultado.parsedData || !resultado.scalaMetrics || !resultado.resultadoVocacional) {
+    throw new Error('El integrador Python devolvió una respuesta inválida.')
+  }
+  return resultado
+}
 
 export async function POST(request: Request) {
   try {
-    const formData = await request.formData()
-    const file = formData.get('file') as File | null
-
-    if (!file) {
-      return NextResponse.json(
-        { error: 'No se adjuntó ningún archivo' },
-        { status: 400 }
-      )
+    const texto = await request.text()
+    if (texto.length > 40_000) {
+      return NextResponse.json({ error: 'La evaluación supera el tamaño permitido.' }, { status: 413 })
     }
-
-    // =====================================================
-    // RUTAS PRINCIPALES
-    // =====================================================
-
-    const baseDir = path.join(process.cwd(), '..')
-
-    const uploadDir = path.join(
-      baseDir,
-      'data',
-      'entrada'
-    )
-
-    const outputDir = path.join(
-      baseDir,
-      'data',
-      'salida'
-    )
-
-    await mkdir(uploadDir, { recursive: true })
-    await mkdir(outputDir, { recursive: true })
-
-    // =====================================================
-    // GUARDAR PDF
-    // =====================================================
-
-    const filePath = path.join(
-      uploadDir,
-      file.name
-    )
-
-    const buffer = Buffer.from(
-      await file.arrayBuffer()
-    )
-
-    await writeFile(
-      filePath,
-      buffer
-    )
-
-    // =====================================================
-    // 1. PYTHON
-    // PDF -> parsed_notas.json
-    // =====================================================
-
-    const pythonScriptPath = path.join(
-      baseDir,
-      'python',
-      'parser.py'
-    )
-
-    await execPromise(
-      `python "${pythonScriptPath}" --file "${file.name}"`
-    )
-
-    // =====================================================
-    // 2. SCALA
-    // parsed_notas.json -> scala_metrics.json
-    // =====================================================
-
-    const scalaDir = path.join(
-      baseDir,
-      'scala'
-    )
-
-    if (!fsSync.existsSync(scalaDir)) {
-      throw new Error(
-        'No se encontró la carpeta Scala'
-      )
+    let payload: unknown
+    try {
+      payload = JSON.parse(texto)
+    } catch {
+      return NextResponse.json({ error: 'Los datos enviados no son JSON válido.' }, { status: 400 })
     }
-
-    await execPromise(
-      `sbt "run"`,
-      {
-        cwd: scalaDir
-      }
-    )
-
-    // =====================================================
-    // 3. PROLOG
-    // scala_metrics.json -> resultado_vocacional.json
-    // =====================================================
-
-    const prologDir = path.join(
-      baseDir,
-      'prolog'
-    )
-
-    const recomendadorPath = path.join(
-      prologDir,
-      'recomendador.pl'
-    )
-
-    if (!fsSync.existsSync(recomendadorPath)) {
-      throw new Error(
-        'No se encontró prolog/recomendador.pl'
-      )
-    }
-
-    await execPromise(
-      `swipl -q -s "recomendador.pl" -g "guardar_resultado,halt"`,
-      {
-        cwd: prologDir
-      }
-    )
-
-    // =====================================================
-    // 4. LEER RESULTADOS
-    // =====================================================
-
-    const parsedJsonPath = path.join(
-      uploadDir,
-      'parsed_notas.json'
-    )
-
-    const scalaMetricsPath = path.join(
-      uploadDir,
-      'scala_metrics.json'
-    )
-
-    const resultadoVocacionalPath = path.join(
-      outputDir,
-      'resultado_vocacional.json'
-    )
-
-    if (!fsSync.existsSync(parsedJsonPath)) {
-      throw new Error(
-        'Python no generó parsed_notas.json'
-      )
-    }
-
-    if (!fsSync.existsSync(scalaMetricsPath)) {
-      throw new Error(
-        'Scala no generó scala_metrics.json'
-      )
-    }
-
-    if (!fsSync.existsSync(resultadoVocacionalPath)) {
-      throw new Error(
-        'Prolog no generó resultado_vocacional.json'
-      )
-    }
-
-    const parsedData = JSON.parse(
-      fsSync.readFileSync(
-        parsedJsonPath,
-        'utf8'
-      )
-    )
-
-    const scalaMetrics = JSON.parse(
-      fsSync.readFileSync(
-        scalaMetricsPath,
-        'utf8'
-      )
-    )
-
-    const resultadoVocacional = JSON.parse(
-      fsSync.readFileSync(
-        resultadoVocacionalPath,
-        'utf8'
-      )
-    )
-
-    // =====================================================
-    // RESPUESTA FINAL
-    // =====================================================
-
-    return NextResponse.json({
-      status: 'success',
-
-      pipeline:
-        '[PY] ➔ [SCALA] ➔ [PROLOG] completados',
-
-      parsedData,
-
-      scalaMetrics,
-
-      resultadoVocacional
-    })
-
-  } catch (err: any) {
-
-    console.error(
-      'Error en pipeline:',
-      err
-    )
-
-    return NextResponse.json(
-      {
-        status: 'error',
-        error:
-          err?.message ||
-          'Error desconocido en el pipeline'
-      },
-      {
-        status: 500
-      }
-    )
+    const resultado = await exclusivo(() => evaluarConPipeline(payload))
+    return NextResponse.json(resultado)
+  } catch (error) {
+    console.error('Error del pipeline:', error)
+    const mensaje = error instanceof Error ? error.message : 'Falló la evaluación.'
+    const esValidacion = Boolean(error && typeof error === 'object' && 'esValidacion' in error)
+    return NextResponse.json({ status: 'error', error: mensaje }, { status: esValidacion ? 400 : 500 })
   }
 }

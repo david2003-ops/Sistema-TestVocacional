@@ -1,6 +1,6 @@
-:- begin_tests(reglas_vocacionales).
+:- ensure_loaded('reglas.pl').
 
-:- consult('reglas.pl').
+:- begin_tests(reglas_vocacionales).
 
 test(ingenieria_sistemas_perfil_fuerte) :-
     compatibilidad(

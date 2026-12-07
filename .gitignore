@@ -11,3 +11,15 @@ data/salida/
 # SISTEMA
 .DS_Store
 Thumbs.db
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Web, IDE y bloqueo temporal
+web/node_modules/
+web/.next/
+.idea/
+*.pyc
+data/.evaluacion.lock

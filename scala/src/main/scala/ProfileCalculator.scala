@@ -18,23 +18,29 @@ object ProfileCalculator {
 
   private def normalizar(texto: String): String = {
     Normalizer
-      .normalize(texto.toLowerCase, Normalizer.Form.NFD)
+      .normalize(texto.toLowerCase(java.util.Locale.ROOT), Normalizer.Form.NFD)
       .replaceAll("\\p{M}", "")
+      .replaceAll("[^a-z0-9 ]+", " ")
       .trim
+      .replaceAll(" +", " ")
   }
 
-  private def buscarNota(
-    materias: Seq[Materia],
-    palabras: Seq[String]
-  ): Option[Double] = {
+  private def areaMateria(nombre: String): Option[String] = {
+    val n = normalizar(nombre)
+    def contiene(palabras: String*): Boolean = palabras.exists(n.contains)
+    if (contiene("educacion fisica")) None
+    else if (contiene("matematica", "aritmetica", "algebra")) Some("matematica")
+    else if (contiene("informatica", "computacion", "programacion", "tecnologia de la informacion")) Some("informatica")
+    else if (contiene("historia", "ciencias sociales", "sociales")) Some("historia")
+    else if (contiene("ciencia", "fisica", "quimica", "biologia")) Some("ciencia")
+    else if (contiene("comunicacion", "lenguaje", "lengua", "literatura")) Some("comunicacion")
+    else if (contiene("ingles", "english")) Some("ingles")
+    else None
+  }
 
-    materias.find { materia =>
-      val nombre = normalizar(materia.nombre)
-
-      palabras.exists { palabra =>
-        nombre.contains(normalizar(palabra))
-      }
-    }.map(_.nota)
+  private def buscarNota(materias: Seq[Materia], area: String): Option[Double] = {
+    val notas = materias.filter(m => areaMateria(m.nombre).contains(area)).map(_.nota).sorted
+    if (notas.isEmpty) None else Some(notas.sum / notas.size)
   }
 
   private def normalizarNota(nota: Double): Double = {
@@ -79,46 +85,12 @@ object ProfileCalculator {
     materias: Seq[Materia]
   ): ProfileResult = {
 
-    val matematica =
-      buscarNota(materias, Seq("matematica"))
-
-    val comunicacion =
-      buscarNota(
-        materias,
-        Seq("comunicacion", "lenguaje", "lengua")
-      )
-
-    val ciencia =
-      buscarNota(
-        materias,
-        Seq(
-          "ciencia y tecnologia",
-          "ciencia",
-          "fisica",
-          "quimica",
-          "biologia"
-        )
-      )
-
-    val historia =
-      buscarNota(
-        materias,
-        Seq("historia", "ciencias sociales")
-      )
-
-    val ingles =
-      buscarNota(materias, Seq("ingles"))
-
-    val informatica =
-      buscarNota(
-        materias,
-        Seq(
-          "informatica",
-          "computacion",
-          "programacion",
-          "tecnologia de la informacion"
-        )
-      )
+    val matematica = buscarNota(materias, "matematica")
+    val comunicacion = buscarNota(materias, "comunicacion")
+    val ciencia = buscarNota(materias, "ciencia")
+    val historia = buscarNota(materias, "historia")
+    val ingles = buscarNota(materias, "ingles")
+    val informatica = buscarNota(materias, "informatica")
 
     val tecnologico =
       calcularPonderado(
