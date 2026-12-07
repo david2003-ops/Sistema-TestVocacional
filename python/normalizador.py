@@ -17,6 +17,8 @@ def area_materia(nombre: str) -> str | None:
     No es una clasificación psicológica: solo identifica asignaturas conocidas.
     """
     n = clave_materia(nombre)
+    if "educacion fisica" in n:
+        return None
     if any(x in n for x in ("matematica", "aritmetica", "algebra")):
         return "matematica"
     if any(x in n for x in ("informatica", "computacion", "programacion", "tecnologia de la informacion")):

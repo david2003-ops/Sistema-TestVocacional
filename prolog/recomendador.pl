@@ -5,6 +5,7 @@
 % =========================================================
 
 :- use_module(library(json)).
+:- use_module(library(filesex)).
 
 :- consult('reglas.pl').
 
@@ -171,34 +172,24 @@ mostrar_top(
 % =========================================================
 
 resultado_vocacional(Resultado) :-
-    leer_perfiles(
-        Tecnologico,
-        Cientifico,
-        Numerico,
-        Humanistico,
-        SocialComunicativo
+    ruta_metricas(Ruta),
+    resultado_vocacional_desde(Ruta, Resultado).
+
+resultado_vocacional_desde(Ruta, Resultado) :-
+    setup_call_cleanup(
+        open(Ruta, read, Stream, [encoding(utf8)]),
+        json_read_dict(Stream, Datos),
+        close(Stream)
     ),
-
-    recomendar(Top5),
-
-    leer_perfil_dominante(PerfilDominante),
-
-    convertir_recomendaciones(
-        Top5,
-        Recomendaciones
+    Perfiles = Datos.perfiles,
+    top_carreras(
+        Perfiles.tecnologico, Perfiles.cientifico, Perfiles.numerico,
+        Perfiles.humanistico, Perfiles.social_comunicativo, Top5
     ),
-
+    convertir_recomendaciones(Top5, Recomendaciones),
     Resultado = _{
-        perfil_dominante: PerfilDominante,
-
-        perfiles: _{
-            tecnologico: Tecnologico,
-            cientifico: Cientifico,
-            numerico: Numerico,
-            humanistico: Humanistico,
-            social_comunicativo: SocialComunicativo
-        },
-
+        perfil_dominante: Datos.perfil_dominante,
+        perfiles: Perfiles,
         recomendaciones: Recomendaciones
     }.
 
@@ -278,19 +269,11 @@ guardar_resultado :-
         ArchivoSalida
     ),
 
+    guardar_resultado_en(ArchivoSalida, Resultado).
+
+guardar_resultado_en(ArchivoSalida, Resultado) :-
     setup_call_cleanup(
-        open(
-            ArchivoSalida,
-            write,
-            Stream,
-            [encoding(utf8)]
-        ),
-
-        json_write_dict(
-            Stream,
-            Resultado,
-            [width(80)]
-        ),
-
+        open(ArchivoSalida, write, Stream, [encoding(utf8)]),
+        json_write_dict(Stream, Resultado, [width(80)]),
         close(Stream)
     ).

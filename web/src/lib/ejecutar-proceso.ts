@@ -1,5 +1,17 @@
 /** Ejecuta Python / Scala / Prolog sin pasar datos del usuario por un shell. */
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+
+export class ErrorProceso extends Error {
+  readonly codigo: number | null
+
+  constructor(mensaje: string, codigo: number | null = null) {
+    super(mensaje)
+    this.name = 'ErrorProceso'
+    this.codigo = codigo
+  }
+}
 
 type Opciones = {
   cwd?: string
@@ -55,10 +67,14 @@ export function ejecutarProceso(
         terminar(new Error('El proceso registró demasiados mensajes de error.'))
       }
     })
-    hijo.on('error', (err: Error) => terminar(err))
+    hijo.on('error', (err: NodeJS.ErrnoException) => terminar(new ErrorProceso(
+      err.code === 'ENOENT'
+        ? `No se encontró el ejecutable '${comando}'. Revisa su instalación y el PATH; después reinicia la aplicación.`
+        : err.message,
+    )))
     hijo.on('close', (codigo: number | null) => {
       if (codigo !== 0) {
-        terminar(new Error(errores.trim() || `El proceso finalizó con código ${codigo}.`))
+        terminar(new ErrorProceso(errores.trim() || salida.trim() || `El proceso finalizó con código ${codigo}.`, codigo))
       } else {
         terminar(undefined, salida.trim())
       }
@@ -70,6 +86,9 @@ export function ejecutarProceso(
   })
 }
 
-export function comandoPython(): string {
-  return process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3')
+export function comandoPython(base = path.resolve(process.cwd(), '..')): string {
+  if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN
+  const local = path.join(base, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+  if (existsSync(local)) return local
+  return process.platform === 'win32' ? 'python' : 'python3'
 }

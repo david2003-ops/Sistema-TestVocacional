@@ -31,3 +31,9 @@ def test_historia_y_ciencias_sociales_no_se_confunde_con_ciencias():
     from normalizador import area_materia
     assert area_materia("Historia y Ciencias Sociales") == "historia"
     assert area_materia("Ciencia y Tecnología") == "ciencia"
+
+
+def test_educacion_fisica_no_es_ciencia():
+    from normalizador import area_materia
+    assert area_materia("Educación Física") is None
+    assert area_materia("Física") == "ciencia"

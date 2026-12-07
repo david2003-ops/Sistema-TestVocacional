@@ -1,40 +1,42 @@
+:- ensure_loaded('recomendador.pl').
+
 :- begin_tests(recomendador).
 
-:- consult('recomendador.pl').
+crear_metricas(Ruta) :-
+    tmp_file_stream(utf8, Ruta, Stream),
+    setup_call_cleanup(
+        true,
+        json_write_dict(Stream, _{
+            perfil_dominante: "numerico",
+            perfiles: _{tecnologico: 86, cientifico: 83, numerico: 92,
+                        humanistico: 67.5, social_comunicativo: 65}
+        }),
+        close(Stream)
+    ).
 
+test(resultado_contiene_cinco_recomendaciones,
+     [setup(crear_metricas(Ruta)), cleanup(delete_file(Ruta))]) :-
+    resultado_vocacional_desde(Ruta, Resultado),
+    length(Resultado.recomendaciones, 5).
 
-test(resultado_contiene_cinco_recomendaciones) :-
-    resultado_vocacional(Resultado),
+test(resultado_contiene_perfil_dominante,
+     [setup(crear_metricas(Ruta)), cleanup(delete_file(Ruta))]) :-
+    resultado_vocacional_desde(Ruta, Resultado),
+    assertion(Resultado.perfil_dominante == "numerico").
 
-    get_dict(
-        recomendaciones,
-        Resultado,
-        Recomendaciones
-    ),
-
-    length(Recomendaciones, 5).
-
-
-test(resultado_contiene_perfil_dominante) :-
-    resultado_vocacional(Resultado),
-
-    get_dict(
-        perfil_dominante,
-        Resultado,
-        Perfil
-    ),
-
-    nonvar(Perfil).
-    
-test(genera_archivo_resultado_json) :-
-    catch(
-        guardar_resultado,
-        _Error,
-        fail
-    ),
-
-    exists_file(
-        '../data/salida/resultado_vocacional.json'
+test(genera_archivo_resultado_json,
+     [setup(crear_metricas(Ruta)), cleanup(delete_file(Ruta))]) :-
+    resultado_vocacional_desde(Ruta, Resultado),
+    tmp_file_stream(utf8, Salida, Stream),
+    close(Stream),
+    setup_call_cleanup(
+        true,
+        (guardar_resultado_en(Salida, Resultado),
+         setup_call_cleanup(open(Salida, read, Lectura, [encoding(utf8)]),
+                            json_read_dict(Lectura, Guardado), close(Lectura)),
+         length(Guardado.recomendaciones, 5),
+         assertion(Guardado.perfil_dominante == "numerico")),
+        delete_file(Salida)
     ).
 
 :- end_tests(recomendador).
